@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
 
 class AuthController extends Controller
 {
@@ -46,8 +47,16 @@ class AuthController extends Controller
         $user = User::where('username', $request->username)->first();
 
         if (!$user || !Hash::check($request->password, $user->password)) {
-            return response()->json(['message' => 'Username atau password salah'], 401);
+            return response()->json([
+                'message' => 'Username atau password salah'
+            ], 401);
         }
+
+        // Login menggunakan session Laravel
+        Auth::login($user);
+
+        // Regenerasi session untuk keamanan
+        $request->session()->regenerate();
 
         return response()->json([
             'message' => 'Login berhasil',

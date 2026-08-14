@@ -3,6 +3,8 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\Berkas;
 use Illuminate\Database\Eloquent\Model;
 
 class Antrian extends Model
@@ -34,6 +36,11 @@ class Antrian extends Model
     public function laporan()
     {
         return $this->hasOne(Laporan::class, 'antrian_id', 'antrian_id');
+    }
+
+    public function berkas()
+    {
+        return $this->hasMany(Berkas::class, 'antrian_id', 'antrian_id');
     }
 
 }

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
 class User extends Authenticatable
@@ -25,5 +26,10 @@ class User extends Authenticatable
     public function antrian()
     {
         return $this->hasMany(Antrian::class, 'user_id', 'user_id');
+    }
+
+    public function pengaduan()
+    {
+        return $this->hasMany(Pengaduan::class, 'user_id', 'user_id');
     }
 }

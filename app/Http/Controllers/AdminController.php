@@ -7,6 +7,8 @@ use App\Models\Layanan;
 use App\Models\Antrian;
 use App\Models\Laporan;
 use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class AdminController extends Controller
 {
@@ -40,7 +42,7 @@ class AdminController extends Controller
         $jumlah_antrian_hari_ini = Antrian::whereDate('tanggal', $today)->count();
         $jumlah_laporan = Laporan::count();
 
-        \Log::info('Dashboard Data:', [
+        Log::info('Dashboard Data:', [
             'users' => $jumlah_pengguna,
             'layanan' => $jumlah_layanan,
             'antrian_today' => $jumlah_antrian_hari_ini,

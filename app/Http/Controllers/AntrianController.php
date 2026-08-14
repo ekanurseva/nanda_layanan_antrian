@@ -5,40 +5,110 @@ namespace App\Http\Controllers;
 use App\Models\Antrian;
 use App\Models\Layanan;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Carbon\Carbon;
 
 class AntrianController extends Controller
 {
-    // 🔹 Menampilkan semua antrian (untuk admin)
-    public function index()
+    /**
+     * Menampilkan data antrian.
+     *
+     * Admin:
+     * - Melihat seluruh data antrian.
+     *
+     * Masyarakat:
+     * - Hanya melihat antrian miliknya sendiri.
+     */
+    public function index(Request $request)
     {
-        $data = Antrian::with(['layanan', 'user'])
+        $user = $request->user();
+
+        $query = Antrian::with([
+            'user',
+            'layanan'
+        ]);
+
+        // Jika masyarakat, hanya tampilkan antrian miliknya
+        if ($user->role !== 'admin') {
+            $query->where('user_id', $user->user_id);
+        }
+
+        $antrian = $query
             ->orderBy('tanggal', 'desc')
             ->orderBy('no_antrian', 'asc')
             ->get();
 
-        return response()->json(['data' => $data]);
+        return response()->json([
+            'success' => true,
+            'data' => $antrian
+        ]);
     }
 
-    // 🔹 Ambil detail antrian berdasarkan ID
-    public function show($id)
+
+    /**
+     * Menampilkan detail satu antrian.
+     *
+     * Admin:
+     * - Dapat melihat semua antrian.
+     *
+     * Masyarakat:
+     * - Hanya dapat melihat antrian miliknya.
+     */
+    public function show(Request $request, $id)
     {
-        $antrian = Antrian::with(['layanan', 'user'])->find($id);
+        $user = $request->user();
+
+        $antrian = Antrian::with([
+            'layanan',
+            'user',
+            'berkas'
+        ])->find($id);
 
         if (!$antrian) {
-            return response()->json(['message' => 'Data antrian tidak ditemukan'], 404);
+            return response()->json([
+                'success' => false,
+                'message' => 'Data antrian tidak ditemukan'
+            ], 404);
         }
 
-        return response()->json(['data' => $antrian]);
+        // Masyarakat hanya boleh melihat antrian miliknya
+        if (
+            $user->role !== 'admin' &&
+            $antrian->user_id !== $user->user_id
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda tidak memiliki akses ke antrian ini.'
+            ], 403);
+        }
+
+        return response()->json([
+            'success' => true,
+            'data' => $antrian
+        ]);
     }
 
-    // 🔹 Menambahkan antrian baru (role masyarakat)
+
+    /**
+     * Menambahkan antrian baru.
+     *
+     * User ID diambil dari session login Laravel,
+     * bukan dari request frontend.
+     */
     public function store(Request $request)
     {
+        $user = $request->user();
+
+        // Pastikan user sudah login
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Anda harus login terlebih dahulu.'
+            ], 401);
+        }
+
+        // Validasi hanya layanan_id
         $request->validate([
             'layanan_id' => 'required|exists:layanan,layanan_id',
-            'user_id' => 'required|exists:users,user_id',
         ]);
 
         $tanggal = Carbon::today();
@@ -49,29 +119,56 @@ class AntrianController extends Controller
             ->orderByDesc('no_antrian')
             ->first();
 
-        $nextNumber = $lastQueue ? $lastQueue->no_antrian + 1 : 1;
+        $nextNumber = $lastQueue
+            ? $lastQueue->no_antrian + 1
+            : 1;
 
-        // Ambil nama layanan dan buat prefix otomatis dari 2 huruf pertama
+        // Ambil data layanan
         $layanan = Layanan::find($request->layanan_id);
-        $prefix = strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $layanan->nama_layanan), 0, 2));
 
-        // Format nomor antrian (contoh: LK-01)
-        $formattedNumber = sprintf("%s-%02d", $prefix, $nextNumber);
+        // Membuat prefix dari 2 huruf pertama nama layanan
+        $prefix = strtoupper(
+            substr(
+                preg_replace(
+                    '/[^A-Za-z]/',
+                    '',
+                    $layanan->nama_layanan
+                ),
+                0,
+                2
+            )
+        );
 
-        // Cek apakah user sudah punya antrian aktif hari ini di layanan ini
-        $exists = Antrian::where('user_id', $request->user_id)
+        // Format nomor antrian
+        // Contoh: LK-01
+        $formattedNumber = sprintf(
+            "%s-%02d",
+            $prefix,
+            $nextNumber
+        );
+
+        // Cek apakah user sudah memiliki
+        // antrian aktif hari ini pada layanan yang sama
+        $exists = Antrian::where('user_id', $user->user_id)
             ->where('layanan_id', $request->layanan_id)
             ->whereDate('tanggal', $tanggal)
-            ->whereIn('status', ['menunggu', 'diproses'])
+            ->whereIn('status', [
+                'menunggu',
+                'diproses'
+            ])
             ->exists();
 
         if ($exists) {
-            return response()->json(['message' => 'Gagal mengambil antrian: Anda sudah memiliki antrian aktif hari ini.'], 400);
+            return response()->json([
+                'success' => false,
+                'message' => 'Gagal mengambil antrian: Anda sudah memiliki antrian aktif hari ini.'
+            ], 400);
         }
 
-        // Simpan ke database
+        // Simpan data antrian
+        // user_id berasal dari session login
         $antrian = Antrian::create([
-            'user_id' => $request->user_id,
+            'user_id' => $user->user_id,
             'layanan_id' => $request->layanan_id,
             'no_antrian' => $nextNumber,
             'status' => 'menunggu',
@@ -79,23 +176,33 @@ class AntrianController extends Controller
         ]);
 
         return response()->json([
+            'success' => true,
             'message' => 'Berhasil mengambil antrian!',
             'data' => [
                 'antrian_id' => $antrian->antrian_id,
                 'layanan' => $layanan->nama_layanan,
                 'no_antrian' => $formattedNumber,
                 'status' => $antrian->status,
+                'tanggal' => $antrian->tanggal,
             ]
         ], 201);
     }
 
-    // 🔹 Update status antrian (untuk admin)
+
+    /**
+     * Update status antrian.
+     *
+     * Digunakan oleh admin.
+     */
     public function update(Request $request, $id)
     {
         $antrian = Antrian::find($id);
 
         if (!$antrian) {
-            return response()->json(['message' => 'Data antrian tidak ditemukan'], 404);
+            return response()->json([
+                'success' => false,
+                'message' => 'Data antrian tidak ditemukan'
+            ], 404);
         }
 
         $request->validate([
@@ -106,23 +213,47 @@ class AntrianController extends Controller
             'status' => $request->status,
         ]);
 
-        return response()->json(['message' => 'Status antrian diperbarui', 'data' => $antrian]);
+        return response()->json([
+            'success' => true,
+            'message' => 'Status antrian diperbarui',
+            'data' => $antrian->load([
+                'user',
+                'layanan'
+            ])
+        ]);
     }
 
-    // 🔹 Hapus antrian
+
+    /**
+     * Menghapus antrian.
+     *
+     * Digunakan oleh admin.
+     */
     public function destroy($id)
     {
         $antrian = Antrian::find($id);
 
         if (!$antrian) {
-            return response()->json(['message' => 'Data antrian tidak ditemukan'], 404);
+            return response()->json([
+                'success' => false,
+                'message' => 'Data antrian tidak ditemukan'
+            ], 404);
         }
 
         $antrian->delete();
-        return response()->json(['message' => 'Antrian berhasil dihapus']);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Antrian berhasil dihapus'
+        ]);
     }
 
-    // 🔹 Proses antrian berikutnya (FIFO)
+
+    /**
+     * Memproses antrian berikutnya berdasarkan FIFO.
+     *
+     * Digunakan oleh admin.
+     */
     public function nextQueue(Request $request)
     {
         $request->validate([
@@ -136,11 +267,24 @@ class AntrianController extends Controller
             ->first();
 
         if (!$next) {
-            return response()->json(['message' => 'Tidak ada antrian menunggu.'], 404);
+            return response()->json([
+                'success' => false,
+                'message' => 'Tidak ada antrian menunggu.'
+            ], 404);
         }
 
-        $next->update(['status' => 'diproses']);
+        // Ubah status menjadi diproses
+        $next->update([
+            'status' => 'diproses'
+        ]);
 
-        return response()->json(['message' => 'Antrian berikutnya sedang diproses', 'data' => $next]);
+        return response()->json([
+            'success' => true,
+            'message' => 'Antrian berikutnya sedang diproses',
+            'data' => $next->load([
+                'user',
+                'layanan'
+            ])
+        ]);
     }
 }

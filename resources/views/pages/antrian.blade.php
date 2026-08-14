@@ -98,13 +98,40 @@ function showToast(message, success = true) {
 
 // ✅ Load daftar layanan
 function loadLayanan() {
-    $.get("/admin/api/layanan", function(res) {
+    $.get("/api/layanan", function(res) {
         let options = '<option value="">-- Pilih Layanan --</option>';
-        res.data.forEach(l => {
-            options += `<option value="${l.layanan_id}">${l.nama_layanan}</option>`;
-        });
+
+        if (res.data && res.data.length > 0) {
+            res.data.forEach(l => {
+                options += `
+                    <option value="${l.layanan_id}">
+                        ${l.nama_layanan}
+                    </option>
+                `;
+            });
+        }
+
         $('#layananSelect').html(options);
-    }).fail(() => showToast("Gagal memuat daftar layanan", false));
+
+    }).fail(function(xhr) {
+
+        console.error(
+            'Gagal memuat layanan:',
+            xhr.status,
+            xhr.responseText
+        );
+
+        $('#layananSelect').html(`
+            <option value="">
+                Gagal memuat layanan
+            </option>
+        `);
+
+        showToast(
+            "Gagal memuat data layanan",
+            false
+        );
+    });
 }
 
 // ✅ Load antrian milik user
